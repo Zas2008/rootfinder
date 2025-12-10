@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Root Finder</title>
+<style>
+  body{margin:0;padding:0;background:linear-gradient(135deg,#4a6cf7,#2c4bcc);font-family:Arial,Helvetica,sans-serif;color:#111;display:flex;justify-content:center;align-items:center;height:100vh}
+  #card{background:#fff;padding:28px;border-radius:16px;box-shadow:0 8px 30px rgba(2,6,23,0.25);width:520px;max-width:96vw}
+  h2{text-align:center;margin:0 0 12px 0;color:#17327a}
+  label{display:block;margin-top:12px;font-weight:600}
+  input[type=number]{width:100%;padding:10px;border-radius:10px;border:1px solid #e3e7ee;font-size:15px;box-sizing:border-box}
+  .row{display:flex;gap:12px;margin-top:10px}
+  .row .col{flex:1}
+  .controls{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .chip{padding:8px 10px;border-radius:999px;border:1px solid #e6e9ef;background:#fff;font-weight:600;cursor:pointer}
+  .btn{margin-top:14px;width:100%;padding:12px;border-radius:12px;border:0;background:linear-gradient(90deg,#4a6cf7,#3a59d4);color:#fff;font-weight:700;cursor:pointer}
+  .result{margin-top:16px;padding:14px;border-radius:10px;background:#f2f6ff;font-family:monospace,ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono',Courier New;white-space:pre-wrap;max-height:420px;overflow:auto;border:1px solid rgba(15,23,42,0.04)}
+  .warn{margin-top:10px;color:#b91c1c;font-weight:700;text-align:center;display:none}
+  .small{font-size:13px;color:#475569}
+</style>
+</head>
+<body>
+  <div id="card">
+    <h2>Root Finder</h2>
+    <label>Value (y)</label>
+    <input id="y" type="number" step="any" placeholder="e.g. 60">
+
+    <div class="row">
+      <div class="col">
+        <label>X-th Root (x) — leave empty for 2</label>
+        <input id="x" type="number" step="any" placeholder="e.g. 3">
+      </div>
+      <div style="width:150px">
+        <label>Decimals (1-100000)</label>
+        <input id="dec" type="number" min="1" max="100000" value="10">
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="col">
+        <label>Integer Range N (compute roots 1 → N)</label>
+        <input id="multiCount" type="number" min="1" max="500" value="10">
+      </div>
+      <div style="width:180px;display:flex;flex-direction:column;justify-content:center">
+        <label style="font-weight:600"><input id="multi" type="checkbox" style="margin-right:8px;vertical-align:middle"> Enable range</label>
+        <label style="font-weight:600;margin-top:8px"><input id="power" type="checkbox" style="margin-right:8px;vertical-align:middle"> Show power form</label>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="calcBtn" class="btn">Calculate</button>
+      <button id="copyBtn" class="chip">Copy</button>
+      <button id="clearBtn" class="chip">Clear</button>
+      <div id="warn" class="warn"></div>
+    </div>
+
+    <div id="result" class="result" aria-live="polite"></div>
+  </div>
+
+<script>
+(function(){
+  const yEl = document.getElementById('y');
+  const xEl = document.getElementById('x');
+  const decEl = document.getElementById('dec');
+  const multiEl = document.getElementById('multi');
+  const multiCountEl = document.getElementById('multiCount');
+  const powerEl = document.getElementById('power');
+  const resultEl = document.getElementById('result');
+  const warnEl = document.getElementById('warn');
+  const calcBtn = document.getElementById('calcBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const clearBtn = document.getElementById('clearBtn');
+
+  function showWarning(msg){ warnEl.style.display = 'block'; warnEl.textContent = msg; }
+  function clearWarning(){ warnEl.style.display = 'none'; warnEl.textContent = ''; }
+
+  function safeNum(v){ const n = parseFloat(v); return Number.isFinite(n) ? n : NaN; }
+  function computeRoot(val, r){ return Math.pow(val, 1 / r); }
+
+  function formatNumberWithCap(num, decimals, allowTrailing){
+    const requested = Math.max(1, Math.min(100000, Math.floor(decimals) || 10));
+    const internalCap = Math.min(requested, 10000); // safe internal cap
+    let s;
+    try{ s = Number(num).toFixed(internalCap); }catch(e){ s = String(num); }
+    if(allowTrailing) return s;
+    // remove trailing zeros and dot
+    s = s.replace(/0+$/, '');
+    if(s.endsWith('.')) s = s.slice(0, -1);
+    return s;
+  }
+
+  function meaningfulDigitsCount(str){ return (str.match(/[0-9]/g) || []).length; }
+
+  calcBtn.addEventListener('click', function(){
+    clearWarning();
+    resultEl.textContent = '';
+    const y = safeNum(yEl.value);
+    let x = safeNum(xEl.value);
+    const dec = parseInt(decEl.value, 10) || 10;
+    const doRange = multiEl.checked;
+    let N = parseInt(multiCountEl.value, 10) || 10;
+    const showPow = powerEl.checked;
+
+    if(Number.isNaN(y)){
+      resultEl.textContent = 'Please enter a valid number for y.';
+      return;
+    }
+    if(Number.isNaN(x)) x = 2;
+    if(dec < 1){ resultEl.textContent = 'Decimal places must be at least 1.'; return; }
+    if(dec > 100000) showWarning('Requested decimals capped to 100000.');
+
+    const requestedDecimals = Math.max(1, Math.min(100000, dec));
+    const internalCap = Math.min(requestedDecimals, 10000);
+
+    let out = [];
+
+    if(doRange){
+      if(N < 1) N = 10;
+      if(N > 500) N = 500;
+      for(let i = 1; i <= N; i++){
+        const r = computeRoot(y, i);
+        const formatted = formatNumberWithCap(r, requestedDecimals, false);
+        const avail = meaningfulDigitsCount(formatted);
+        let note = '';
+        if(avail < requestedDecimals) note = '\n[Note] Only ' + avail + ' meaningful digits available.';
+        const pow = showPow ? '  |  ' + y + '^' + (1 / i) : '';
+        out.push(i + '-th root of ' + y + ' = ' + formatted + pow + note);
+      }
+    } else {
+      if(Number.isNaN(x)) x = 2;
+      const r = computeRoot(y, x);
+      const formatted = formatNumberWithCap(r, requestedDecimals, false);
+      const avail = meaningfulDigitsCount(formatted);
+      let note = '';
+      if(avail < requestedDecimals) note = '\n[Note] Only ' + avail + ' meaningful digits available.';
+      const pow = showPow ? '  |  ' + y + '^' + (1 / x) : '';
+      out.push(x + '-th root of ' + y + ' = ' + formatted + pow + note);
+    }
+
+    resultEl.textContent = out.join('\n\n');
+  });
+
+  copyBtn.addEventListener('click', function(){
+    const txt = resultEl.textContent;
+    if(!txt) return;
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){ copyBtn.textContent = 'Copied'; setTimeout(()=>copyBtn.textContent='Copy',900); }).catch(function(){ copyBtn.textContent='Copy failed'; setTimeout(()=>copyBtn.textContent='Copy',900); });
+    } else {
+      try{ const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); copyBtn.textContent='Copied'; setTimeout(()=>copyBtn.textContent='Copy',900); }catch(e){ copyBtn.textContent='Copy failed'; setTimeout(()=>copyBtn.textContent='Copy',900); }
+    }
+  });
+
+  clearBtn.addEventListener('click', function(){ yEl.value = ''; xEl.value = ''; decEl.value = '10'; multiCountEl.value = '10'; resultEl.textContent = ''; clearWarning(); });
+
+})();
+</script>
+</body>
+</html>
